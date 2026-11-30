@@ -7940,12 +7940,18 @@ dropBox:CreateToggle({ Name = "Запасной keypress (может спрос�
 dropBox:CreateSlider({ Name = "Скорость выброса (1-4)", Flag = "DropSpeed", Min = 1, Max = 4, Default = 2, Increment = 0.5, Callback = function(v) INV_DROP_SPEED = v end })
 dropBox:CreateLabel("Основной путь — ремоут Interaction.DropTool (как в игре). Запасной — Backspace через VirtualInputManager, разрешение ОС не нужно.")
 
+-- ВАЖНО: тут раньше было T.Bg / Round(...) / Stroke(...) - T, Round и Stroke это ЛОКАЛЬНЫЕ
+-- переменные ВНУТРИ OPAL_SRC (блок 02-05), снаружи (а TAB_SETTINGS - снаружи) их не видно,
+-- поэтому строка падала с "attempt to index nil with 'Bg'" и ронял весь скрипт целиком (и
+-- всё, что после этого блока - включая авто-загрузку конфига в FOOTER - просто не выполнялось).
+-- Фикс: берём тему через UILib.Theme (UILib = Opal, объявлена глобально) и строим
+-- UICorner/UIStroke напрямую, не через локальные хелперы Opal.
 probeBox = SetTab:CreateSection("Диагностика выброса", "Right")
-local probeFrame = New("Frame", { Size = UDim2.new(1, 0, 0, 150), BackgroundColor3 = T.Bg, BorderSizePixel = 0, Parent = probeBox.body })
-Round(probeFrame, 8)
-Stroke(probeFrame, T.Stroke)
-local probeScroll = New("ScrollingFrame", { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = T.Accent, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = probeFrame })
-probeLog = New("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 10, TextWrapped = true, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "нажми «Прогнать диагностику»", Parent = probeScroll })
+local probeFrame = New("Frame", { Size = UDim2.new(1, 0, 0, 150), BackgroundColor3 = UILib.Theme.Bg, BorderSizePixel = 0, Parent = probeBox.body })
+New("UICorner", { CornerRadius = UDim.new(0, 8), Parent = probeFrame })
+New("UIStroke", { Color = UILib.Theme.Stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = probeFrame })
+local probeScroll = New("ScrollingFrame", { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = UILib.Theme.Accent, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = probeFrame })
+probeLog = New("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 10, TextWrapped = true, TextColor3 = UILib.Theme.Text, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "нажми «Прогнать диагностику»", Parent = probeScroll })
 
 function probeSay(line)
 	probeLog.Text = probeLog.Text == "нажми «Прогнать диагностику»" and line or (probeLog.Text .. "\n" .. line)
