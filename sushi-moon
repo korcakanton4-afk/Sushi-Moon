@@ -180,8 +180,7 @@ local function Deserialize(v)
 	return v
 end
 
-function Opal:SaveConfig(name, win)
-	if not CanUseFiles() then return false, "no file api" end
+local function BuildConfigData()
 	local data = {}
 	for flag, obj in pairs(Opal.Flags) do
 		local ok, v = pcall(function() return obj:Get() end)
@@ -200,17 +199,11 @@ function Opal:SaveConfig(name, win)
 	end
 	data.__pins = pins
 	data.__binds = binds
-	return pcall(function()
-		writefile(ConfigDir(win) .. "/" .. SafeName(name) .. ".json", HttpService:JSONEncode(data))
-	end)
+	return data
 end
 
-function Opal:LoadConfig(name, win)
-	if not CanUseFiles() then return false, "no file api" end
-	local path = ConfigDir(win) .. "/" .. SafeName(name) .. ".json"
-	if not isfile(path) then return false, "no config" end
-	local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
-	if not ok or type(data) ~= "table" then return false, "corrupt" end
+local function ApplyConfigData(data)
+	if type(data) ~= "table" then return false, "corrupt" end
 	for flag, v in pairs(data) do
 		if flag ~= "__pins" and flag ~= "__binds" then
 			local obj = Opal.Flags[flag]
@@ -232,6 +225,39 @@ function Opal:LoadConfig(name, win)
 	end
 	if Opal.UpdateActiveList then Opal.UpdateActiveList() end
 	return true
+end
+
+function Opal:SaveConfig(name, win)
+	if not CanUseFiles() then return false, "no file api" end
+	local data = BuildConfigData()
+	return pcall(function()
+		writefile(ConfigDir(win) .. "/" .. SafeName(name) .. ".json", HttpService:JSONEncode(data))
+	end)
+end
+
+function Opal:LoadConfig(name, win)
+	if not CanUseFiles() then return false, "no file api" end
+	local path = ConfigDir(win) .. "/" .. SafeName(name) .. ".json"
+	if not isfile(path) then return false, "no config" end
+	local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+	if not ok then return false, "corrupt" end
+	return ApplyConfigData(data)
+end
+
+-- Экспорт/импорт настроек СТРОКОЙ, без файлов - специально для авто-перезапуска после
+-- телепорта (queue_on_teleport): настройки передаются прямо внутри перезапускаемого кода,
+-- потому что writefile/readfile есть не у каждого экзекутора, а это не должно зависеть от них.
+function Opal:ExportConfig()
+	local ok, json = pcall(function() return HttpService:JSONEncode(BuildConfigData()) end)
+	if ok then return true, json end
+	return false, json
+end
+
+function Opal:LoadConfigFromString(jsonStr)
+	if type(jsonStr) ~= "string" or jsonStr == "" then return false, "empty" end
+	local ok, data = pcall(function() return HttpService:JSONDecode(jsonStr) end)
+	if not ok then return false, "corrupt" end
+	return ApplyConfigData(data)
 end
 
 local ToastHost
@@ -1829,8 +1855,6 @@ end
 -- | ВАЖНО: Ключи S должны совпадать с Flag на вкладках (TAB_*). Подбор: S.InvItems / S.BagItems
 -- | ВАЖНО: - ИТОГ (их читает фарм), собираются из InvPicked / BagPicked (предметы) и InvCats /
 -- | ВАЖНО: BagCats (категории).
--- | ВАЖНО: S.RestartURL - новое поле для авто-перезапуска скрипта после Auto Play Again
--- | ВАЖНО: (см. Settings -> Script -> Restart URL, и FARM_MAIN_LOOPS / SERVER_HUD_UTILS).
 -- | Правка: замени всё между этой строкой и строкой /BLOCK целиком (маркеры оставь).
 S = {
 	Aura = false,
@@ -1877,7 +1901,6 @@ S = {
 	Sprint = true,
 	PowerBox = false,
 	PlayAgain = false,
-	RestartURL = "",     -- ссылка на сырой текст скрипта (raw pastebin/github и т.п.) для авто-перезапуска
 	Interact = { ["Bunker Door"] = true, ["Military Gate"] = true, ["Nuclear Reactor"] = true },
 }
 SPEED_CAP = 22
@@ -5549,17 +5572,19 @@ end)
 -- | ВАЖНО: prepareAutoRestart() вызывается из FARM_MAIN_LOOPS (блок 21) прямо перед
 -- | ВАЖНО: R.PlayAgain:FireServer() - в этот момент сервер вот-вот телепортирует игрока в
 -- | ВАЖНО: другую игру/инстанс, и текущее исполнение скрипта обрывается. Функция: 1) сохраняет
--- | ВАЖНО: все текущие настройки в профиль "default" (его и так грузит FOOTER при каждом
--- | ВАЖНО: запуске скрипта), 2) если у экзекутора есть queue_on_teleport - ставит в очередь
--- | ВАЖНО: повторный loadstring(game:HttpGet(RESTART_URL))() на момент после телепорта.
+-- | ВАЖНО: все текущие настройки в профиль "default" файлом (на случай, если экзекутор умеет
+-- | ВАЖНО: writefile - это просто бонус, его и так грузит FOOTER при обычном запуске), 2)
+-- | ВАЖНО: ГЛАВНОЕ - через Opal:ExportConfig() достаёт настройки ОТДЕЛЬНО ещё и строкой (JSON)
+-- | ВАЖНО: и кладёт эту строку прямо ВНУТРЬ кода, который уйдёт в queue_on_teleport - так
+-- | ВАЖНО: настройки гарантированно долетают до нового запуска, даже если у экзекутора вообще
+-- | ВАЖНО: нет writefile/readfile (например Opiumware). FOOTER (блок 40) после перезапуска
+-- | ВАЖНО: сначала проверяет именно эту строку (genv.OlivinePendingConfig) и только если её
+-- | ВАЖНО: нет - откатывается на обычную загрузку файла "default".
 -- | ВАЖНО: RESTART_URL зашита ниже константой (raw-ссылка на сырой текст этого же скрипта на
 -- | ВАЖНО: GitHub) - при обновлении скрипта не забывай обновлять файл и по этой же ссылке.
 -- | ВАЖНО: Без поддержки queue_on_teleport у экзекутора сам скрипт себя перезапустить не может
 -- | ВАЖНО: - это ограничение платформы, а не этого кода; тогда просто один раз показывается
--- | ВАЖНО: notify с объяснением чего не хватает. Самый надёжный вариант вообще без этого -
--- | ВАЖНО: положить итоговый скрипт файлом в папку автозапуска самого экзекутора (если она
--- | ВАЖНО: есть) - тогда перезапуск обеспечит сам экзекутор, и "default" профиль всё равно
--- | ВАЖНО: подхватится сам.
+-- | ВАЖНО: notify с объяснением чего не хватает.
 -- | Правка: замени всё между этой строкой и строкой /BLOCK целиком (маркеры оставь).
 function httpGet(url)
 	local ok, body = pcall(function() return game:HttpGet(url) end)
@@ -5622,7 +5647,16 @@ function prepareAutoRestart()
 	end)
 	local qot = findQueueOnTeleport()
 	if qot and RESTART_URL ~= "" then
-		pcall(qot, 'pcall(function() loadstring(game:HttpGet("' .. RESTART_URL .. '"))() end)')
+		local cfgJson = ""
+		if Opal and type(Opal.ExportConfig) == "function" then
+			local okCall, okExport, json = pcall(function() return Opal:ExportConfig() end)
+			if okCall and okExport and type(json) == "string" then cfgJson = json end
+		end
+		local code = 'pcall(function() loadstring(game:HttpGet("' .. RESTART_URL .. '"))() end)'
+		if cfgJson ~= "" then
+			code = 'pcall(function() local g = (getgenv and getgenv()) or _G; g.OlivinePendingConfig = [==[' .. cfgJson .. ']==] end)\n' .. code
+		end
+		pcall(qot, code)
 	elseif not autoRestartWarned then
 		autoRestartWarned = true
 		if not qot then
@@ -7858,10 +7892,6 @@ scriptBox:CreateDropdown({ Name = "Language", Flag = "Language", Options = { "En
 		pcall(i18nApply)
 	end
 end })
-scriptBox:CreateLabel("Restart URL - ссылка на сырой текст этого скрипта (raw pastebin/github и т.п.). Нужна, чтобы Farm -> Auto Play Again мог перезапустить скрипт самого себя после телепорта (экзекутор должен поддерживать queue_on_teleport). Настройки при этом сохраняются и подхватятся сами в любом случае.")
-scriptBox:CreateInput({ Name = "Restart URL", Flag = "RestartURL", Default = "", Placeholder = "https://...", Callback = function(v)
-	S.RestartURL = tostring(v or "")
-end })
 
 winVisBox = SetTab:CreateSection("Окна интерфейса", "Left")
 winVisBox:CreateLabel("Можно скрыть ненужные категории из веера и общего окна «Все функции».")
@@ -8163,7 +8193,10 @@ probeBox:CreateButton({ Name = "Показать хотбары", Callback = fun
 -- | Зависит от: BASE_BACKPACK (backpackCount); FARM_MAIN_LOOPS (farmStatus); SERVER_HUD_UTILS
 -- | Зависит от: (fmtTime); UI_BOOT (Window); TAB_FARM (farmLabel); TAB_DATA (dataStatus);
 -- | Зависит от: TAB_MISC (liveLabel)
--- | ВАЖНО: Из статистики убраны Gems и Deposited.
+-- | ВАЖНО: автозагрузка настроек теперь сначала проверяет genv.OlivinePendingConfig - её
+-- | ВАЖНО: кладёт туда prepareAutoRestart() (блок 24/SERVER_HUD_UTILS) прямо перед авто-
+-- | ВАЖНО: перезапуском после Play Again, строкой (JSON), без файлов. Если её нет (обычный
+-- | ВАЖНО: запуск вручную) - как и раньше, грузится файл-профиль "default" через LoadConfig.
 -- | Правка: замени всё между этой строкой и строкой /BLOCK целиком (маркеры оставь).
 
 task.spawn(function()
@@ -8173,19 +8206,21 @@ task.spawn(function()
 		if not Olivine.Running then break end
 		local c = LP.Character
 		local kills = tonumber(LP:GetAttribute("KillsToday")) or 0
+		local gems = tonumber(LP:GetAttribute("Gems")) or 0
 		Stats.kills0 = Stats.kills0 or kills
+		Stats.gems0 = Stats.gems0 or gems
 		local hunger = c and tonumber(c:GetAttribute("Hunger"))
 		local fuel = tonumber(workspace:GetAttribute("FuelPercentage"))
 		local n, cap = backpackCount()
-		local t = string.format("Runtime %s\nDay %s%s | Fuel %s\nKills today %d\nHunger %s | Backpack %s\nEaten %d | Boxes %d",
+		local t = string.format("Runtime %s\nDay %s%s | Fuel %s\nKills today %d | Gems %d (+%d)\nHunger %s | Backpack %s\nEaten %d | Deposited %d | Boxes %d",
 			fmtTime(os.clock() - startedAt),
 			tostring(workspace:GetAttribute("CurrentDay") or "-"),
 			workspace:GetAttribute("Night") and " (night)" or "",
 			fuel and (math.floor(fuel * 100) .. "%") or "-",
-			kills,
+			kills, gems, gems - Stats.gems0,
 			hunger and tostring(math.floor(hunger)) or "-",
 			n and (n .. "/" .. tostring(cap)) or "-",
-			Stats.eaten, Stats.boxes)
+			Stats.eaten, Stats.deposited, Stats.boxes)
 		if t ~= last then last = t pcall(function() liveLabel:Set(t) end) end
 		local f = "Farm: " .. farmStatus
 		if f ~= lastF then lastF = f pcall(function() farmLabel:Set(f) end) end
@@ -8195,7 +8230,18 @@ task.spawn(function()
 end)
 
 task.delay(0.5, function()
-	if Olivine.Running then pcall(function() Opal:LoadConfig("default", Window) end) end
+	if not Olivine.Running then return end
+	local g = (typeof(getgenv) == "function" and getgenv()) or genv or _G
+	local pending = g and g.OlivinePendingConfig
+	local restored = false
+	if type(pending) == "string" and pending ~= "" then
+		local ok = pcall(function() Opal:LoadConfigFromString(pending) end)
+		restored = ok
+		g.OlivinePendingConfig = nil
+	end
+	if not restored then
+		pcall(function() Opal:LoadConfig("default", Window) end)
+	end
 end)
 
 notify("Olivine", "loaded v3.7 - инвентарь игры: стаки, ПКМ, Q/E+ЛКМ избранное")
