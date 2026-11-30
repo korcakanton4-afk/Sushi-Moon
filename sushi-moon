@@ -5565,16 +5565,22 @@ end)
 -- | Зависит от: SETTINGS_TABLE (E, P, S, TM); MOVEMENT_PATH (setNoclip); MELEE_SCRAP_HITBOX
 -- | Зависит от: (restoreHitboxes); AIM_GUNS (fovGui, removeHook); RAID_TIMERS (raidGui,
 -- | Зависит от: raidStatus); ESP_VISUALS (clearESP, espRoot, restoreBright); UI_BOOT (UILib,
--- | Зависит от: Opal, Window - читаются только ВНУТРИ prepareAutoRestart, которая реально
+-- | Зависит от: Window - читаются только ВНУТРИ prepareAutoRestart, которая реально
 -- | Зависит от: вызывается уже после того, как UI_BOOT отработает, так что это безопасно)
 -- | Не переименовывать (используют другие блоки): destroy, inLobby, rejoin, serverHop, fmtTime,
 -- | Не переименовывать (используют другие блоки): prepareAutoRestart
+-- | ВАЖНО: тут используется ИМЕННО UILib, а не Opal - Opal в блоке 25 объявлена через
+-- | ВАЖНО: "local Opal = ...", а эта local видна только из блока 25 и дальше (блоки 26-40);
+-- | ВАЖНО: блок 24 идёт в файле РАНЬШЕ блока 25, так что "Opal" тут указывала бы в никуда
+-- | ВАЖНО: (резолвилась бы как несуществующий глобал) - именно из-за этого раньше тихо не
+-- | ВАЖНО: работало сохранение настроек. UILib - та же таблица, но объявлена без local,
+-- | ВАЖНО: поэтому видна из любого блока.
 -- | ВАЖНО: prepareAutoRestart() вызывается из FARM_MAIN_LOOPS (блок 21) прямо перед
 -- | ВАЖНО: R.PlayAgain:FireServer() - в этот момент сервер вот-вот телепортирует игрока в
 -- | ВАЖНО: другую игру/инстанс, и текущее исполнение скрипта обрывается. Функция: 1) сохраняет
 -- | ВАЖНО: все текущие настройки в профиль "default" файлом (на случай, если экзекутор умеет
 -- | ВАЖНО: writefile - это просто бонус, его и так грузит FOOTER при обычном запуске), 2)
--- | ВАЖНО: ГЛАВНОЕ - через Opal:ExportConfig() достаёт настройки ОТДЕЛЬНО ещё и строкой (JSON)
+-- | ВАЖНО: ГЛАВНОЕ - через UILib:ExportConfig() достаёт настройки ОТДЕЛЬНО ещё и строкой (JSON)
 -- | ВАЖНО: и кладёт эту строку прямо ВНУТРЬ кода, который уйдёт в queue_on_teleport - так
 -- | ВАЖНО: настройки гарантированно долетают до нового запуска, даже если у экзекутора вообще
 -- | ВАЖНО: нет writefile/readfile (например Opiumware). FOOTER (блок 40) после перезапуска
@@ -5643,13 +5649,13 @@ end
 
 function prepareAutoRestart()
 	pcall(function()
-		if Opal and Window and type(Opal.SaveConfig) == "function" then Opal:SaveConfig("default", Window) end
+		if UILib and Window and type(UILib.SaveConfig) == "function" then UILib:SaveConfig("default", Window) end
 	end)
 	local qot = findQueueOnTeleport()
 	if qot and RESTART_URL ~= "" then
 		local cfgJson = ""
-		if Opal and type(Opal.ExportConfig) == "function" then
-			local okCall, okExport, json = pcall(function() return Opal:ExportConfig() end)
+		if UILib and type(UILib.ExportConfig) == "function" then
+			local okCall, okExport, json = pcall(function() return UILib:ExportConfig() end)
 			if okCall and okExport and type(json) == "string" then cfgJson = json end
 		end
 		local code = 'pcall(function() loadstring(game:HttpGet("' .. RESTART_URL .. '"))() end)'
