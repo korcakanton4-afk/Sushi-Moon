@@ -1718,7 +1718,16 @@ return Opal
 -- | Не переименовывать (используют другие блоки): Players, UserInputService, CoreGui, execName,
 -- | Не переименовывать (используют другие блоки): Characters
 -- | ВАЖНО: Тут же заглушка notify, которую позже заменяет UI_BOOT.
+-- | ВАЖНО: Добавлено ожидание game:IsLoaded() и LocalPlayer (вместо разового LP = Players.
+-- | ВАЖНО: LocalPlayer) - без этого скрипт иногда стартовал ДО того, как клиент успевал
+-- | ВАЖНО: получить LocalPlayer (особенно сразу после авто-перезапуска через queue_on_teleport
+-- | ВАЖНО: в SERVER_HUD_UTILS), и тогда LP навсегда оставался nil, а root()/humanoid() и всё,
+-- | ВАЖНО: что от них зависит, сыпало "attempt to index nil with 'Character'" до конца сессии.
 -- | Правка: замени всё между этой строкой и строкой /BLOCK целиком (маркеры оставь).
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+
 genv = (typeof(getgenv) == "function" and getgenv()) or _G
 if genv.Olivine and genv.Olivine.destroy then
 	pcall(genv.Olivine.destroy)
@@ -1737,6 +1746,17 @@ UserInputService = game:GetService("UserInputService")
 CoreGui = game:GetService("CoreGui")
 StarterGui = game:GetService("StarterGui")
 LP = Players.LocalPlayer
+if not LP then
+	local okLP
+	okLP, LP = pcall(function() return Players.LocalPlayer or Players.PlayerAdded:Wait() end)
+	if not okLP or not LP then
+		local t0 = os.clock()
+		while not LP and os.clock() - t0 < 10 do
+			LP = Players.LocalPlayer
+			if not LP then task.wait(0.1) end
+		end
+	end
+end
 LOBBY_PLACE = 90148635862803
 
 function execName()
@@ -1760,6 +1780,7 @@ Dropped = waitFolder(workspace, "DroppedItems")
 Structures = waitFolder(workspace, "Structures")
 missing = {}
 if typeof(loadstring) ~= "function" then table.insert(missing, "loadstring") end
+if not LP then table.insert(missing, "LocalPlayer (не дождались)") end
 if not IN_LOBBY and not (Remotes and Characters and Dropped and Structures) then table.insert(missing, "the game's folders (wrong game?)") end
 Characters = Characters or Instance.new("Folder")
 Dropped = Dropped or Instance.new("Folder")
