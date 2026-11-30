@@ -5529,15 +5529,16 @@ end)
 -- | ВАЖНО: R.PlayAgain:FireServer() - в этот момент сервер вот-вот телепортирует игрока в
 -- | ВАЖНО: другую игру/инстанс, и текущее исполнение скрипта обрывается. Функция: 1) сохраняет
 -- | ВАЖНО: все текущие настройки в профиль "default" (его и так грузит FOOTER при каждом
--- | ВАЖНО: запуске скрипта), 2) если у экзекутора есть queue_on_teleport и в Settings -> Script
--- | ВАЖНО: указана Restart URL (ссылка на сырой текст этого же скрипта, например raw-ссылка с
--- | ВАЖНО: pastebin/github gist) - ставит в очередь повторный loadstring(game:HttpGet(url))()
--- | ВАЖНО: на момент после телепорта. Без одного из двух (поддержка экзекутора + ссылка) сам
--- | ВАЖНО: скрипт себя перезапустить не может - это ограничение платформы, а не этого кода;
--- | ВАЖНО: тогда просто один раз показывается notify с объяснением чего не хватает. Самый
--- | ВАЖНО: надёжный вариант вообще без этого - положить итоговый скрипт файлом в папку
--- | ВАЖНО: автозапуска самого экзекутора (если она есть) - тогда перезапуск обеспечит сам
--- | ВАЖНО: экзекутор, и дальше "default" профиль всё равно подхватится сам.
+-- | ВАЖНО: запуске скрипта), 2) если у экзекутора есть queue_on_teleport - ставит в очередь
+-- | ВАЖНО: повторный loadstring(game:HttpGet(RESTART_URL))() на момент после телепорта.
+-- | ВАЖНО: RESTART_URL зашита ниже константой (raw-ссылка на сырой текст этого же скрипта на
+-- | ВАЖНО: GitHub) - при обновлении скрипта не забывай обновлять файл и по этой же ссылке.
+-- | ВАЖНО: Без поддержки queue_on_teleport у экзекутора сам скрипт себя перезапустить не может
+-- | ВАЖНО: - это ограничение платформы, а не этого кода; тогда просто один раз показывается
+-- | ВАЖНО: notify с объяснением чего не хватает. Самый надёжный вариант вообще без этого -
+-- | ВАЖНО: положить итоговый скрипт файлом в папку автозапуска самого экзекутора (если она
+-- | ВАЖНО: есть) - тогда перезапуск обеспечит сам экзекутор, и "default" профиль всё равно
+-- | ВАЖНО: подхватится сам.
 -- | Правка: замени всё между этой строкой и строкой /BLOCK целиком (маркеры оставь).
 function httpGet(url)
 	local ok, body = pcall(function() return game:HttpGet(url) end)
@@ -5580,6 +5581,7 @@ function serverHop()
 	TeleportService:TeleportToPlaceInstance(game.PlaceId, pick[math.random(1, #pick)], LP)
 end
 
+local RESTART_URL = "https://raw.githubusercontent.com/korcakanton4-afk/Sushi-Moon/refs/heads/main/sushi-moon"
 local autoRestartWarned = false
 local function findQueueOnTeleport()
 	local cands = {}
@@ -5598,16 +5600,14 @@ function prepareAutoRestart()
 		if Opal and Window and type(Opal.SaveConfig) == "function" then Opal:SaveConfig("default", Window) end
 	end)
 	local qot = findQueueOnTeleport()
-	local url = "https://raw.githubusercontent.com/korcakanton4-afk/Sushi-Moon/refs/heads/main/sushi-moon"
-	if qot and url ~= "" then
-		local safeUrl = url:gsub("[%[%]\"\\]", "")
-		pcall(qot, 'pcall(function() loadstring(game:HttpGet("' .. safeUrl .. '"))() end)')
+	if qot and RESTART_URL ~= "" then
+		pcall(qot, 'pcall(function() loadstring(game:HttpGet("' .. RESTART_URL .. '"))() end)')
 	elseif not autoRestartWarned then
 		autoRestartWarned = true
 		if not qot then
 			notify("Auto Restart", execName() .. " не поддерживает queue_on_teleport - сам скрипт перезапуститься не сможет. Настройки на всякий случай сохранены.")
 		else
-			notify("Auto Restart", "укажи ссылку в Settings -> Script -> Restart URL, иначе скрипт не сможет перезапустить сам себя после телепорта.")
+			notify("Auto Restart", "RESTART_URL пустая - укажи ссылку в коде (prepareAutoRestart), иначе скрипт не сможет перезапустить сам себя после телепорта.")
 		end
 	end
 end
