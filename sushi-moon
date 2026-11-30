@@ -5598,7 +5598,7 @@ function prepareAutoRestart()
 		if Opal and Window and type(Opal.SaveConfig) == "function" then Opal:SaveConfig("default", Window) end
 	end)
 	local qot = findQueueOnTeleport()
-	local url = tostring(S.RestartURL or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	local url = "https://raw.githubusercontent.com/korcakanton4-afk/Sushi-Moon/refs/heads/main/sushi-moon"
 	if qot and url ~= "" then
 		local safeUrl = url:gsub("[%[%]\"\\]", "")
 		pcall(qot, 'pcall(function() loadstring(game:HttpGet("' .. safeUrl .. '"))() end)')
